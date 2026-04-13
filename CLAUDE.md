@@ -1,149 +1,173 @@
 # FlowDSL — flowdsl-go repo
 
 ## What this repo is
-The Go runtime, orchestrator, and node SDK for FlowDSL.
-Reads FlowDSL documents and executes flows.
-Builds on top of the existing redelay/go-events library.
+The Go specification SDK for FlowDSL — types, validation, node manifest
+handling, and abstract runtime interfaces. This is the **open-source,
+framework-agnostic** package that any Go project can import to work with
+FlowDSL documents and implement FlowDSL nodes.
+
+This repo does NOT contain concrete transport or storage implementations.
+Those belong in integration layers (e.g. redelay/go-flowdsl for the redelay
+framework, or flowdsl/cloud-runtime for the managed platform).
+
+## Design principle
+**Specification and abstraction only.** Zero infrastructure dependencies.
+A consumer of this SDK should never be forced to pull in MongoDB, Redis,
+Kafka, or any other driver just to parse a flow, validate it, or implement
+a node handler.
+
+### What lives here vs. integration repos
+
+| Concern | flowdsl-go (this repo) | redelay/go-flowdsl | cloud-runtime |
+|---------|------------------------|---------------------|---------------|
+| FlowDSL doc types | ✓ pkg/spec | — | — |
+| JSON Schema validator | ✓ pkg/spec | — | — |
+| Node handler interface | ✓ pkg/node | — | — |
+| Node manifest types + loader | ✓ pkg/node | — | — |
+| Abstract runtime interfaces | ✓ pkg/runtime | — | — |
+| IR (intermediate representation) | — | ✓ ir/ | — |
+| Execution engine | — | ✓ runtime/engine | — |
+| Mongo/Redis/ClickHouse stores | — | ✓ (via framework) | ✓ |
+| Kafka/NATS/Redis delivery | — | ✓ (via go-events) | ✓ |
+| Module codegen (modgen, nodegen) | — | ✓ | — |
+| SVG diagram generator | — | ✓ modsvg/ | — |
+| Managed orchestrator | — | — | ✓ |
 
 ## Stack
-- Go 1.21+
-- MongoDB (mongo-driver) — durable packet store
-- Redis (go-redis) — ephemeral queue backend
-- Kafka (confluent-go-kafka or sarama) — eventBus delivery mode
-- ClickHouse (clickhouse-go) — execution analytics and audit
+- Go 1.23+
+- Zero external dependencies for core packages (pkg/node, pkg/spec, pkg/runtime)
 
 ## Repo structure
 ```
-cmd/
-  flowdsl-runtime/    main entrypoint — starts the flow runtime
-  flowdsl-validate/   CLI tool to validate .flowdsl.json files
 pkg/
-  spec/               FlowDSL document parser and validator
-    loader.go         load .flowdsl.json or .flowdsl.yaml
-    validator.go      validate against JSON Schema
-    types.go          Go structs matching flowdsl.schema.json
-  runtime/            flow execution engine
-    engine.go         main orchestration loop
-    scheduler.go      flow trigger and entrypoint scheduler
-    invoker.go        node invocation (inProcess, http, kafka)
-    registry.go       node handler registry
-  delivery/           delivery mode adapters
-    direct.go         in-process handoff
-    ephemeral.go      Redis stream adapter
-    checkpoint.go     checkpoint manager
-    durable.go        MongoDB packet store
-    eventbus.go       Kafka publisher
-  node/               base node SDK — used by node implementors
-    handler.go        NodeHandler interface
-    input.go          typed input packet
-    output.go         typed output packet
-    context.go        execution context (logger, metrics, trace)
-  store/
-    mongo.go          MongoDB collections: flow_runs, flow_packets,
-                      node_executions, side_effects, dead_letters
-    redis.go          Redis ephemeral queue operations
-    clickhouse.go     execution log writes
-  retry/
-    policy.go         retry policy executor
-    lease.go          lease manager for durable packets
-  idempotency/
-    checker.go        idempotency key check and record
-  tracing/
-    tracer.go         OpenTelemetry trace integration
-internal/
-  config/             runtime configuration (env + YAML)
-  logger/             structured logger
+  node/                 Node SDK — used by anyone implementing FlowDSL nodes
+    handler.go          NodeHandler interface, NodeInput, NodeOutput, Handler (simple)
+    packet.go           Packet interface with typed getters, NewPacket
+    output.go           NodeOutput struct with Send/SendMap chaining
+    settings.go         Settings map with typed getters
+    errors.go           NodeError, ErrorCode constants, IsRetriable
+    context.go          ExecutionContext struct, context helpers
+    testing.go          MockNodeInput, NewMockInput, NewMockInputMulti
+    manifest.go         Manifest type matching flowdsl-node.schema.json
+    loader.go           Load/parse/write .flowdsl-node.json files
+  spec/                 FlowDSL document parser and validator
+    types.go            Go structs matching flowdsl.schema.json
+    loader.go           Load .flowdsl.json or .flowdsl.yaml
+    validator.go        Validate structure, refs, and schema compliance (FDL001–FDL050)
+  runtime/              Abstract runtime interfaces (no implementations)
+    interfaces.go       Engine, Checkpoint, DeliveryAdapter, NodeRegistry
+    types.go            ExecutionRecord, StepRecord, DeliveryPacket, DeliveryMode, RetryPolicy
+cmd/
+  flowdsl-validate/     CLI tool to validate .flowdsl.json files
 ```
 
 ## Core interfaces
 
-### NodeHandler interface (implement this to write a node)
+### NodeHandler (implement this to write a node)
 ```go
 type NodeHandler interface {
-    Handle(ctx context.Context, input *Input) (*Output, error)
+    OperationID() string
+    Init(settings Settings) error
+    Handle(ctx context.Context, input NodeInput) (NodeOutput, error)
+}
+
+type NodeInput interface {
+    Packet(portName string) (Packet, error)
+    Context() ExecutionContext
 }
 ```
 
-### Input
+### Packet — typed getters over map[string]any
 ```go
-type Input struct {
-    FlowID      string
-    RunID       string
-    NodeID      string
-    OperationID string
-    Payload     []byte          // JSON-encoded payload
-    Schema      string          // $ref to input message schema
-    TraceID     string
+type Packet interface {
+    GetString(key string) (string, bool)
+    GetStringOr(key, defaultVal string) string
+    GetInt(key string) (int64, bool)
+    GetFloat(key string) (float64, bool)
+    GetBool(key string) (bool, bool)
+    GetMap(key string) (map[string]any, bool)
+    GetSlice(key string) ([]any, bool)
+    Data() map[string]any
+    Has(key string) bool
 }
 ```
 
-### Output
+### NodeOutput — method-chaining builder
 ```go
-type Output struct {
-    Name    string   // matches node output port name
-    Payload []byte   // JSON-encoded output payload
-    Schema  string   // $ref to output message schema
+output := node.NodeOutput{}.
+    SendMap("urgent", map[string]any{"priority": "P0"}).
+    SendMap("normal", map[string]any{"priority": "P2"})
+```
+
+### Abstract runtime interfaces
+```go
+type Engine interface {
+    Start(ctx context.Context, flow *spec.Flow, input map[string]any) (*ExecutionRecord, error)
+    Resume(ctx context.Context, executionID string) (*ExecutionRecord, error)
+    Status(ctx context.Context, executionID string) (*ExecutionRecord, error)
+}
+
+type Checkpoint interface {
+    Save(ctx context.Context, exec *ExecutionRecord) error
+    Load(ctx context.Context, executionID string) (*ExecutionRecord, error)
+    SaveStep(ctx context.Context, step *StepRecord) error
+}
+
+type DeliveryAdapter interface {
+    Deliver(ctx context.Context, packet *DeliveryPacket) error
+    Mode() DeliveryMode
+}
+
+type NodeRegistry interface {
+    Lookup(operationID string) any
+    Register(operationID string, handler any)
 }
 ```
 
-## Delivery mode routing
-The runtime reads edge.delivery.mode and routes accordingly:
-- direct        → calls next node handler in-goroutine
-- ephemeralQueue → writes to Redis stream, worker reads and invokes
-- checkpoint    → writes checkpoint to MongoDB, continues
-- durableQueue  → writes FlowPacket to MongoDB, worker picks up
-- eventBus      → publishes to Kafka topic via go-events
+## Delivery modes (spec concept — adapters are external)
+| Mode       | Semantics            | Adapter provided by |
+|------------|----------------------|---------------------|
+| direct     | in-process handoff   | any runtime         |
+| ephemeral  | volatile queue       | Redis/NATS adapter  |
+| checkpoint | stage-level persist  | Mongo/Postgres adapter |
+| durable    | packet-level persist | Mongo/Postgres adapter |
+| stream     | durable log          | Kafka/NATS adapter  |
 
-## MongoDB collections
-```
-flow_runs           one document per flow execution instance
-flow_packets        durable packet-level handoff between nodes
-node_executions     execution history per node attempt
-side_effects        idempotency records for external actions
-flow_dead_letters   terminal failures after retry exhaustion
-checkpoints         stage-level snapshots for high-throughput flows
-```
+## Validator
+The `pkg/spec` validator checks:
+- Document structure (version, info.title, flows present)
+- Flow structure (entrypoints, nodes, edges)
+- Node validity (operationId format, runtime, kind)
+- Edge reference integrity (from/to must reference existing nodes)
+- Delivery mode validity (direct, ephemeral, checkpoint, durable, stream)
+- Server protocol validity (hybrid, kafka, redis, mongo, http, grpc)
+- Component $ref resolution
 
-## ClickHouse tables
-```
-flow_execution_log    per-node execution events (append-only)
-  flow_id, run_id, node_id, operation_id, status,
-  duration_ms, input_hash, output_hash, created_at
-```
+Validation codes: FDL001–FDL050 (errors and warnings).
 
-## Integration with redelay/go-events
-- go-events provides Kafka producer/consumer abstractions
-- flowdsl-go uses go-events for eventBus delivery mode
-- go-events eventgen CLI generates typed Go structs from AsyncAPI
-- Import: github.com/redelay/go-events
+## Node manifest
+The `pkg/node` package provides Go types matching the
+[flowdsl-node.schema.json](https://flowdsl.com/schemas/v1/flowdsl-node.schema.json)
+specification. Use it to:
+- Define node manifests programmatically in Go
+- Load/parse .flowdsl-node.json files from disk
+- Write manifests to disk
+- Register node handlers with a runtime
 
-## Configuration (environment variables)
-```
-FLOWDSL_MONGO_URI           mongodb://localhost:27017
-FLOWDSL_MONGO_DATABASE      flowdsl
-FLOWDSL_REDIS_URI           redis://localhost:6379
-FLOWDSL_KAFKA_BROKERS       localhost:9092
-FLOWDSL_CLICKHOUSE_DSN      clickhouse://localhost:9000/flowdsl
-FLOWDSL_ASYNCAPI_URL        http://localhost:8000/asyncapi.json
-FLOWDSL_SPEC_PATH           ./flows.flowdsl.json
-FLOWDSL_NODE_REGISTRY_PATH  ./node-registry.yaml
-```
-
-## Node registry file format
-```yaml
-nodes:
-  - operationId: run_domain_rule_filter
-    handler: app.nodes.domain.RuleFilterNode
-    language: go
-    invocation: inProcess
-  - operationId: run_llm_analysis
-    handler: http://python-nodes:8001/nodes/llm_analysis
-    language: python
-    invocation: http
-```
+## Integration with redelay
+redelay/go-flowdsl imports this SDK for the Handler and Manifest types.
+The redelay integration provides:
+- Concrete execution engine (runtime/engine.go)
+- IR layer with module codegen (ir/, modgen/, nodegen/)
+- FlowDSLNodesProvider interface in go-framework/modules
+- Kafka/NATS/Redis delivery via go-events transport layer
+- MongoDB/ClickHouse persistence via framework modules
+- SVG diagram generation (modsvg/)
 
 ## Do not
-- Do not put UI code here
-- Do not implement node business logic here — this is the runtime only
-- Do not couple directly to redelay Python internals — use HTTP or Kafka
-- Do not skip ClickHouse execution logging — it powers the Studio live monitor
+- Do not add concrete storage implementations (MongoDB, Redis, ClickHouse) — those belong in integration repos
+- Do not add concrete transport/delivery implementations (Kafka, NATS) — those belong in integration repos
+- Do not put UI code here — that's flowdsl/studio
+- Do not implement node business logic here — nodes are implemented by consumers
+- Do not add redelay-specific code — this is the framework-agnostic open-source SDK
+- Do not duplicate the IR layer — that lives in redelay/go-flowdsl
