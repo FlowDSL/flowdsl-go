@@ -153,3 +153,31 @@ func TestMarshalManifest(t *testing.T) {
 		t.Errorf("marshaled data is not valid JSON: %v", err)
 	}
 }
+
+func TestBuiltinManifests(t *testing.T) {
+	manifests, err := BuiltinManifests()
+	if err != nil {
+		t.Fatalf("BuiltinManifests: %v", err)
+	}
+	if len(manifests) < 2 {
+		t.Fatalf("expected at least 2 builtin manifests, got %d", len(manifests))
+	}
+
+	ids := make(map[string]bool)
+	for _, m := range manifests {
+		ids[m.ID] = true
+		if m.Kind != KindSource {
+			t.Errorf("builtin %s: expected kind source, got %s", m.ID, m.Kind)
+		}
+		if len(m.Outputs) == 0 {
+			t.Errorf("builtin %s: expected at least one output port", m.ID)
+		}
+	}
+
+	if !ids["flowdsl/http-source"] {
+		t.Error("missing builtin flowdsl/http-source")
+	}
+	if !ids["flowdsl/grpc-source"] {
+		t.Error("missing builtin flowdsl/grpc-source")
+	}
+}

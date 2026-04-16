@@ -1,0 +1,102 @@
+{
+  "id": "flowdsl/grpc-source",
+  "name": "gRPC Source",
+  "kind": "source",
+  "summary": "Receives gRPC requests and emits them as flow packets.",
+  "description": "Exposes a gRPC service endpoint that listens for incoming unary or server-streaming calls. Each request is emitted as a packet containing the decoded protobuf message and call metadata. Supports reflection-based or proto-file-driven schema discovery.",
+  "icon": "Cpu",
+  "color": "#8B5CF6",
+  "language": "go",
+  "version": "1.0.0",
+  "author": {
+    "name": "FlowDSL",
+    "url": "https://flowdsl.com"
+  },
+  "tags": ["grpc", "source", "api", "protobuf", "rpc"],
+  "repoUrl": "https://github.com/flowdsl/flowdsl-go",
+  "docsUrl": "https://flowdsl.com/nodes/grpc-source",
+  "x-studio": {
+    "icon": "Cpu",
+    "color": "#8B5CF6",
+    "packetPreview": {
+      "type": "GRPCRequest",
+      "fields": [
+        { "name": "service", "type": "string", "example": "\"myapp.UserService\"" },
+        { "name": "method", "type": "string", "example": "\"CreateUser\"" },
+        { "name": "message", "type": "object", "example": "{ name: \"Alice\", ... }" },
+        { "name": "metadata", "type": "object", "example": "{ authorization: ... }" }
+      ]
+    }
+  },
+  "settingsSchema": {
+    "type": "object",
+    "required": ["service", "method"],
+    "properties": {
+      "service": {
+        "type": "string",
+        "description": "Fully qualified gRPC service name (e.g. myapp.UserService)",
+        "x-ui": { "group": "Service", "placeholder": "myapp.UserService", "order": 1 }
+      },
+      "method": {
+        "type": "string",
+        "description": "RPC method name to listen on",
+        "x-ui": { "group": "Service", "placeholder": "CreateUser", "order": 2 }
+      },
+      "protoFile": {
+        "type": "string",
+        "description": "Path to .proto file for schema validation (optional — uses reflection if omitted)",
+        "x-ui": { "group": "Schema", "placeholder": "proto/user.proto", "order": 1 }
+      },
+      "streaming": {
+        "type": "boolean",
+        "default": false,
+        "description": "Enable server-streaming mode (emits one packet per stream message)",
+        "x-ui": { "group": "Service", "order": 3 }
+      },
+      "maxMessageBytes": {
+        "type": "number",
+        "default": 4194304,
+        "minimum": 1024,
+        "maximum": 67108864,
+        "description": "Maximum inbound message size in bytes (default 4 MB)",
+        "x-ui": { "group": "Limits", "order": 1 }
+      },
+      "tls": {
+        "type": "boolean",
+        "default": false,
+        "description": "Require TLS for incoming connections",
+        "x-ui": { "group": "Security", "order": 1 }
+      },
+      "authType": {
+        "type": "string",
+        "enum": ["none", "bearer", "mtls"],
+        "default": "none",
+        "description": "Authentication method for incoming calls",
+        "x-ui": { "group": "Security", "order": 2 }
+      },
+      "authSecret": {
+        "type": "string",
+        "format": "password",
+        "description": "Bearer token or mTLS CA path for authentication",
+        "x-ui": { "group": "Security", "order": 3, "secret": true }
+      }
+    }
+  },
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "request",
+      "description": "Incoming gRPC request as a structured packet",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "service":  { "type": "string", "description": "Fully qualified service name" },
+          "method":   { "type": "string", "description": "RPC method name" },
+          "message":  { "type": "object", "description": "Decoded protobuf message as JSON object" },
+          "metadata": { "type": "object", "description": "gRPC metadata (headers) as key-value pairs", "additionalProperties": { "type": "string" } }
+        },
+        "required": ["service", "method", "message"]
+      }
+    }
+  ]
+}

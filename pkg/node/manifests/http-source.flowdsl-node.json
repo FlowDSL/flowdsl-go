@@ -1,0 +1,114 @@
+{
+  "id": "flowdsl/http-source",
+  "name": "HTTP Source",
+  "kind": "source",
+  "summary": "Receives HTTP requests and emits them as flow packets.",
+  "description": "Exposes an HTTP endpoint that listens for incoming requests. Each request is emitted as a packet containing the method, path, headers, query parameters, and body. Supports configurable path patterns, methods, authentication, and body size limits.",
+  "icon": "Globe",
+  "color": "#3B82F6",
+  "language": "go",
+  "version": "1.0.0",
+  "author": {
+    "name": "FlowDSL",
+    "url": "https://flowdsl.com"
+  },
+  "tags": ["http", "webhook", "source", "api", "rest"],
+  "repoUrl": "https://github.com/flowdsl/flowdsl-go",
+  "docsUrl": "https://flowdsl.com/nodes/http-source",
+  "x-studio": {
+    "icon": "Globe",
+    "color": "#3B82F6",
+    "packetPreview": {
+      "type": "HTTPRequest",
+      "fields": [
+        { "name": "method", "type": "string", "example": "\"POST\"" },
+        { "name": "path", "type": "string", "example": "\"/api/webhooks\"" },
+        { "name": "headers", "type": "object", "example": "{ Content-Type: ... }" },
+        { "name": "query", "type": "object", "example": "{ page: \"1\" }" },
+        { "name": "body", "type": "object", "example": "{ event: \"created\", ... }" }
+      ]
+    }
+  },
+  "settingsSchema": {
+    "type": "object",
+    "required": ["path"],
+    "properties": {
+      "path": {
+        "type": "string",
+        "description": "URL path pattern to listen on",
+        "x-ui": { "group": "Endpoint", "placeholder": "/webhooks/my-event", "order": 1 }
+      },
+      "method": {
+        "type": "string",
+        "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "ANY"],
+        "default": "POST",
+        "description": "HTTP method to accept (ANY matches all methods)",
+        "x-ui": { "group": "Endpoint", "order": 2 }
+      },
+      "contentType": {
+        "type": "string",
+        "enum": ["application/json", "application/x-www-form-urlencoded", "multipart/form-data", "text/plain", "any"],
+        "default": "application/json",
+        "description": "Expected Content-Type of incoming requests",
+        "x-ui": { "group": "Endpoint", "order": 3 }
+      },
+      "authType": {
+        "type": "string",
+        "enum": ["none", "bearer", "api-key", "hmac-sha256", "basic"],
+        "default": "none",
+        "description": "Authentication method for incoming requests",
+        "x-ui": { "group": "Security", "order": 1 }
+      },
+      "authSecret": {
+        "type": "string",
+        "format": "password",
+        "description": "Secret or token for request authentication",
+        "x-ui": { "group": "Security", "order": 2, "secret": true }
+      },
+      "authHeader": {
+        "type": "string",
+        "default": "Authorization",
+        "description": "Header name containing the auth credential",
+        "x-ui": { "group": "Security", "order": 3 }
+      },
+      "maxBodyBytes": {
+        "type": "number",
+        "default": 1048576,
+        "minimum": 1024,
+        "maximum": 104857600,
+        "description": "Maximum request body size in bytes (default 1 MB)",
+        "x-ui": { "group": "Limits", "order": 1 }
+      },
+      "responseCode": {
+        "type": "number",
+        "default": 200,
+        "description": "HTTP status code returned to the caller",
+        "x-ui": { "group": "Endpoint", "order": 4 }
+      },
+      "responseBody": {
+        "type": "string",
+        "default": "{\"ok\":true}",
+        "description": "Static response body returned to the caller",
+        "x-ui": { "group": "Endpoint", "order": 5 }
+      }
+    }
+  },
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "request",
+      "description": "Incoming HTTP request as a structured packet",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "method":  { "type": "string", "description": "HTTP method (GET, POST, etc.)" },
+          "path":    { "type": "string", "description": "Request path" },
+          "headers": { "type": "object", "description": "HTTP headers as key-value pairs", "additionalProperties": { "type": "string" } },
+          "query":   { "type": "object", "description": "URL query parameters", "additionalProperties": { "type": "string" } },
+          "body":    { "description": "Parsed request body (JSON object, form data, or raw string)" }
+        },
+        "required": ["method", "path"]
+      }
+    }
+  ]
+}
