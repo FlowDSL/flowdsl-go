@@ -35,7 +35,7 @@ a node handler.
 
 ## Stack
 - Go 1.23+
-- Zero external dependencies for core packages (pkg/node, pkg/spec, pkg/runtime)
+- Zero external dependencies for core packages (pkg/node, pkg/spec, pkg/runtime, pkg/revision, pkg/compat, pkg/semver)
 
 ## Repo structure
 ```
@@ -57,8 +57,22 @@ pkg/
   runtime/              Abstract runtime interfaces (no implementations)
     interfaces.go       Engine, Checkpoint, DeliveryAdapter, NodeRegistry
     types.go            ExecutionRecord, StepRecord, DeliveryPacket, DeliveryMode, RetryPolicy
+  revision/             Revision recipe (spec docs/reference/revisions.md)
+    jcs.go              Strict JSON parse (duplicate keys rejected) + RFC 8785 canonical form
+    revision.go         Digest, DocumentHash, RevisionHash, Compute
+    lock.go             Lock (nodes, subflows, schema snapshots) and its canonical form
+    resolve.go          $ref resolver: local pointers, events -> payload, external via callback
+    interface.go        FlowInterface + interface digest (what a parent pins for a sub-flow)
+  compat/               Compatibility classifier
+    report.go           Class, Change, Consent, Report
+    schema.go           Direction-aware JSON Schema diff (accepted / produced / internal)
+    document.go         Compare(old, new Revision, Options): flows, nodes, edges, packets, lock
+    inputs.go           CompareInputs (settings / setup answers), CheckBump
+    manifest.go         CompareManifests (ports, settingsSchema, x-scopes)
+  semver/               Semantic versions and ranges
 cmd/
   flowdsl-validate/     CLI tool to validate .flowdsl.json files
+  flowdsl-revision/     CLI: hash, interface, compat, manifest, bump (JSON output)
 ```
 
 ## Core interfaces

@@ -22,7 +22,35 @@ Requires Go 1.23+.
 | **pkg/node** | `github.com/flowdsl/flowdsl-go/pkg/node` | Node handler interfaces, Packet, Settings, errors, manifest loader |
 | **pkg/spec** | `github.com/flowdsl/flowdsl-go/pkg/spec` | FlowDSL document types, JSON parser, structural validator |
 | **pkg/runtime** | `github.com/flowdsl/flowdsl-go/pkg/runtime` | Abstract runtime interfaces (Engine, Checkpoint, DeliveryAdapter) |
+| **pkg/revision** | `github.com/flowdsl/flowdsl-go/pkg/revision` | Revision recipe: RFC 8785 canonical JSON, document hash, lock, revision hash, flow interface digest |
+| **pkg/compat** | `github.com/flowdsl/flowdsl-go/pkg/compat` | Compatibility classifier (patch / minor / breaking + consent list) for documents, locks and node manifests; semver bump check |
+| **pkg/semver** | `github.com/flowdsl/flowdsl-go/pkg/semver` | Semantic versions and ranges (`^`, `~`, comparators, x-ranges, `\|\|`) |
 | **cmd/flowdsl-validate** | CLI | Validate `.flowdsl.json` files from the command line |
+| **cmd/flowdsl-revision** | CLI | Print hashes, interface digests, compatibility reports and bump checks as JSON |
+
+## Pin and compare revisions
+
+A revision is a document plus the exact node manifests, sub-flows and external schemas it was tested with (spec: [Revisions](https://github.com/flowdsl/spec/blob/main/docs/reference/revisions.md)).
+
+```go
+doc, _ := revision.ParseJSON(data)            // strict: duplicate keys are errors
+h, _ := revision.Compute(doc, lock)           // h.Document, h.Revision: "sha256:…"
+
+iface, _ := revision.FlowInterface(doc.(map[string]any), "my_flow", nil)
+pin, _ := iface.Digest()                      // what a parent flow pins for a sub-flow
+
+r, _ := compat.Compare(
+    compat.Revision{Document: oldDoc, Lock: &oldLock},
+    compat.Revision{Document: newDoc, Lock: &newLock},
+    compat.Options{},
+)
+r.Class                 // compat.Patch, compat.Minor or compat.Breaking
+r.Consent.NewScopes     // permissions the new revision needs that the old one did not
+r.AutoApplicable(compat.Patch)
+compat.CheckBump("1.4.2", "1.4.3", r.Class) // error if the declared bump is too small
+```
+
+Profiles add their own rules (setup questions, approvals, billing units) with `compat.Extension`.
 
 ## Write a node
 
