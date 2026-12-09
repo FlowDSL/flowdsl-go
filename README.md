@@ -24,6 +24,7 @@ Requires Go 1.23+.
 | **pkg/runtime** | `github.com/flowdsl/flowdsl-go/pkg/runtime` | Abstract runtime interfaces (Engine, Checkpoint, DeliveryAdapter) |
 | **pkg/revision** | `github.com/flowdsl/flowdsl-go/pkg/revision` | Revision recipe: RFC 8785 canonical JSON, document hash, lock, revision hash, flow interface digest |
 | **pkg/compat** | `github.com/flowdsl/flowdsl-go/pkg/compat` | Compatibility classifier (patch / minor / breaking + consent list) for documents, locks and node manifests; semver bump check |
+| **pkg/component** | `github.com/flowdsl/flowdsl-go/pkg/component` | The contract between a host and a component module: a `Set` of nodes, each declaring its input fields, ports, effect (none, write, acts as the person), dry-run verb and check, and how it is built from what the host provides (`Host`, `Need[T]`); `NewIndex` refuses two sets that claim one node id |
 | **pkg/semver** | `github.com/flowdsl/flowdsl-go/pkg/semver` | Semantic versions and ranges (`^`, `~`, comparators, x-ranges, `\|\|`) |
 | **cmd/flowdsl-validate** | CLI | Validate `.flowdsl.json` files from the command line |
 | **cmd/flowdsl-revision** | CLI | Print hashes, interface digests, compatibility reports and bump checks as JSON |
